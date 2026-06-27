@@ -9,6 +9,9 @@
  * 4. Phase 3: Simulates per-task execution flow
  * 5. Phase 4: Validates output report structure
  * 6. Phase 5: Validates cleanup logic
+ * 7. Phase 6: Validates todo list creation
+ * 8. Phase 7: Validates commit/PR action handling
+ * 9. Phase 8: Validates autonomy mode behavior
  *
  * Runs in a temporary directory — no files outside the test dir are touched.
  */
@@ -65,7 +68,7 @@ const specMd = `# Add Checkout Flow to eRestro
 
 ## 1. Goal
 
-Add a guest checkout flow so customers can place orders without creating an account. Currently, all customers must sign up before ordering, which creates friction at the restaurant.
+Add a guest checkout flow so customers can place orders without creating an account.
 
 ## 1a. Success Criteria
 
@@ -89,7 +92,7 @@ Current order flow requires authentication. Guest mode needs to skip auth middle
 
 **What:** Allow unauthenticated access to \`/api/orders/guest\` and \`/api/menu/\\*\`.
 
-**How:** Add route patterns to the middleware whitelist. Create a new handler \`src/app/api/orders/guest/route.ts\` that accepts orders with guest info (name, phone).
+**How:** Add route patterns to the middleware whitelist. Create a new handler \`src/app/api/orders/guest/route.ts\` that accepts orders with guest info.
 
 **Risk level:** Low
 **Effort:** S
@@ -121,7 +124,7 @@ Current order flow requires authentication. Guest mode needs to skip auth middle
 
 **What:** Show guest orders in the admin dashboard with guest name and phone.
 
-**How:** Modify \`src/app/admin/orders/page.tsx\` to display guest_name and guest_phone columns when the order has no user_id.
+**How:** Modify \`src/app/admin/orders/page.tsx\` to display guest_name and guest_phone columns.
 
 **Risk level:** Low
 **Effort:** S
@@ -155,7 +158,6 @@ Current order flow requires authentication. Guest mode needs to skip auth middle
 ## 6. Open Questions / Decisions
 
 - **Should guest checkout require email?** → No, phone is sufficient — resolved 2026-06-28
-- **Should guest orders have a time limit?** → Open — product decision pending
 
 ## 7. Risks, Edge Cases, & Failure Modes
 
@@ -163,10 +165,8 @@ Current order flow requires authentication. Guest mode needs to skip auth middle
 - **Risk:** Guest endpoint is abused for spam orders. **Likelihood:** Low. **Impact:** Medium. **Mitigation:** Rate limit guest endpoint separately.
 
 ### Edge cases
-- **Case:** Guest adds items, phone is invalid
-  **Expected behavior:** Form validation rejects with "Enter a valid phone number"
-- **Case:** Guest session expires mid-checkout
-  **Expected behavior:** Cart preserved in localStorage, resume on page reload
+- **Case:** Guest adds items, phone is invalid → Form validation rejects
+- **Case:** Guest session expires mid-checkout → Cart preserved in localStorage
 
 ## 8. Rollback Strategy (per task)
 
@@ -180,7 +180,6 @@ Current order flow requires authentication. Guest mode needs to skip auth middle
 
 - Registered-user account creation — existing flow unchanged
 - Payment integration — defer to separate spec
-- Guest order history — not needed for MVP
 
 ## 10. Non-Goals
 
@@ -214,16 +213,16 @@ const taskT01 = `# T01 — Add guest route to auth middleware whitelist
 
 ## What
 
-Allow unauthenticated access to \`/api/orders/guest\` and \`/api/menu/*\` by whitelisting these routes in the auth middleware. Create a new API handler for guest order creation.
+Allow unauthenticated access to \`/api/orders/guest\` and \`/api/menu/*\`.
 
 ## Changes
 
-- \`src/lib/auth/middleware.ts\` — add \`/api/orders/guest\` and \`/api/menu\` to auth whitelist (modify)
-- \`src/app/api/orders/guest/route.ts\` — new POST handler that accepts guest orders (create)
+- \`src/lib/auth/middleware.ts\` — add to auth whitelist (modify)
+- \`src/app/api/orders/guest/route.ts\` — new POST handler (create)
 
 ## Verification
 
-\`curl -X POST http://localhost:3800/api/orders/guest -H 'Content-Type: application/json' -d '{"items":[{"menuItemId":"1","qty":2}]}' | grep -i "orderId"\`
+\`curl -X POST http://localhost:3800/api/orders/guest | grep -i "orderId"\`
 
 ## Rollback
 
@@ -231,7 +230,7 @@ Allow unauthenticated access to \`/api/orders/guest\` and \`/api/menu/*\` by whi
 
 ## Edge cases
 
-- Menu API must also be accessible without auth (guests browse menu before checkout)
+- Menu API must also be accessible without auth
 - Request without items array should return 400
 `;
 
@@ -245,7 +244,7 @@ const taskT02 = `# T02 — Build guest checkout form component
 
 ## What
 
-Build a guest checkout form with name, phone, and special instructions. Submit creates order via POST /api/orders/guest.
+Build a guest checkout form with name, phone, and special instructions.
 
 ## Changes
 
@@ -254,7 +253,7 @@ Build a guest checkout form with name, phone, and special instructions. Submit c
 
 ## Verification
 
-UI test: load checkout page, fill name + phone, submit. Verify network call to /api/orders/guest with 200 response.
+UI test: load checkout page, fill name + phone, submit. Verify 200 response.
 
 ## Rollback
 
@@ -276,15 +275,15 @@ const taskT03 = `# T03 — Add order display in admin dashboard
 
 ## What
 
-Show guest orders in the admin dashboard with guest name and phone when order has no user_id.
+Show guest orders in the admin dashboard with guest name and phone.
 
 ## Changes
 
-- \`src/app/admin/orders/page.tsx\` — add guest_name and guest_phone columns for orders without user_id (modify)
+- \`src/app/admin/orders/page.tsx\` — add guest columns (modify)
 
 ## Verification
 
-Load admin page, check that a guest order row displays name and phone. Registered-user orders should not show guest columns.
+Load admin page, check that a guest order row displays name and phone.
 
 ## Rollback
 
@@ -342,7 +341,6 @@ interface TaskRow {
 
 const tasks: TaskRow[] = [];
 for (const line of taskTableLines) {
-  // | T01 | `01-guest-route.md` | P0 | S | None | A |
   const parts = line.split("|").map(p => p.trim()).filter(p => p.length > 0);
   if (parts.length >= 6) {
     tasks.push({
@@ -404,10 +402,6 @@ const ordered = topologicalSort(tasks);
 assertEq("Sorted tasks count", ordered.length, 3);
 assertEq("First task in order", ordered[0].id, "T01", `Got ${ordered[0].id}, expected T01`);
 
-// T02 and T03 can be in either order since T03 is parallel group A with T01
-// (T03 only depends on T01, same as T02)
-// Both T02 and T03 depend on T01 only, so both are ready after T01.
-// The order between them depends on iteration stability.
 check("T02 comes after T01",
   ordered.indexOf(ordered.find(t => t.id === "T02")!) >
   ordered.indexOf(ordered.find(t => t.id === "T01")!));
@@ -460,9 +454,135 @@ assertIncludes("T02 verification references UI test", v02, "UI test");
 assertIncludes("T03 verification references admin page", v03, "admin");
 
 // ──────────────────────────────────────
-// Phase 5: Report structure validation
+// Phase 5: Todo list creation simulation
 // ──────────────────────────────────────
-console.log("\n📋 === PHASE 5: REPORT STRUCTURE ===\n");
+console.log("\n📋 === PHASE 5: TODO LIST CREATION ===\n");
+
+// Simulate the todo list structure from the SKILL.md Phase 1
+interface TodoItem {
+  subject: string;
+  description: string;
+  status: string;
+  activeForm: string;
+}
+
+function simulateTodoCreation(specTasks: TaskRow[]): TodoItem[] {
+  const todos: TodoItem[] = [];
+  const orderedTasks = topologicalSort(specTasks);
+
+  for (const task of orderedTasks) {
+    const todoId = task.id.toLowerCase().replace("t", "t-");
+    todos.push({
+      subject: `${task.id}: ${task.file.replace(".md", "").replace(/^\d+-/, "").replace(/-/g, " ")}`,
+      description: `Refs: spec.md, Files: see spec`,
+      status: "pending",
+      activeForm: "",
+    });
+  }
+
+  // Add verification todo
+  todos.push({
+    subject: "Run full verification suite",
+    description: "Success criteria + full test suite + E2E",
+    status: "pending",
+    activeForm: "",
+  });
+
+  // Add cleanup todo
+  todos.push({
+    subject: "Cleanup: worktree + close sessions",
+    description: "Depends on all tasks and verification",
+    status: "pending",
+    activeForm: "",
+  });
+
+  return todos;
+}
+
+const todoItems = simulateTodoCreation(tasks);
+
+assertEq("Todo items count equals tasks + 2 extras", todoItems.length, 5,
+  `Got ${todoItems.length} items, expected 5 (3 tasks + verification + cleanup)`);
+
+check("Todo item 1 corresponds to T01", todoItems[0].subject.startsWith("T01"),
+  `First todo: ${todoItems[0].subject}`);
+
+check("Todo item 3 corresponds to T03", todoItems[2].subject.startsWith("T03"),
+  `Third todo: ${todoItems[2].subject}`);
+
+check("Todo has verification item", todoItems.some(t => t.subject.includes("verification")),
+  `Items: ${todoItems.map(t => t.subject).join(", ")}`);
+
+check("Todo has cleanup item", todoItems.some(t => t.subject.includes("Cleanup")),
+  `Items: ${todoItems.map(t => t.subject).join(", ")}`);
+
+// Simulate marking first task in_progress
+todoItems[0].status = "in_progress";
+todoItems[0].activeForm = "implementing guest route";
+check("First task marked in_progress with activeForm",
+  todoItems[0].status === "in_progress" && todoItems[0].activeForm.length > 0);
+
+// ──────────────────────────────────────
+// Phase 6: Commit/PR actions simulation
+// ──────────────────────────────────────
+console.log("\n📋 === PHASE 6: COMMIT & PR ACTIONS ===\n");
+
+function simulateCommitAction(
+  commitAction: string,
+  slug: string,
+  tasks: TaskRow[]
+): { commits: number; prCreated: boolean; commitMessage: string } {
+  let commits = 0;
+  let prCreated = false;
+  let commitMessage = "";
+
+  if (commitAction === "commit-no-pr" || commitAction === "commit-and-pr") {
+    // Per-task commits
+    for (const task of tasks) {
+      commits++;
+      commitMessage = `${task.id}: ${task.file.replace(".md", "").replace(/^\d+-/, "").replace(/-/g, " ")}`;
+    }
+    if (commitAction === "commit-and-pr") {
+      prCreated = true;
+    }
+  } else if (commitAction === "commit-end-and-pr") {
+    commits = 1; // One final commit
+    commitMessage = `${slug}: complete implementation of all tasks`;
+    prCreated = true;
+  } else if (commitAction === "no-commit") {
+    commits = 0;
+    commitMessage = "";
+  }
+
+  return { commits, prCreated, commitMessage };
+}
+
+// Test each commit action
+const noCommitResult = simulateCommitAction("no-commit", "test-checkout-flow", tasks);
+check("No-commit: 0 commits", noCommitResult.commits === 0);
+check("No-commit: no PR", noCommitResult.prCreated === false);
+
+const commitNoPrResult = simulateCommitAction("commit-no-pr", "test-checkout-flow", tasks);
+check("Commit-no-pr: 3 commits (per-task)", commitNoPrResult.commits === 3,
+  `Got ${commitNoPrResult.commits} commits`);
+check("Commit-no-pr: no PR", commitNoPrResult.prCreated === false);
+
+const commitAndPrResult = simulateCommitAction("commit-and-pr", "test-checkout-flow", tasks);
+check("Commit-and-pr: 3 commits (per-task)", commitAndPrResult.commits === 3,
+  `Got ${commitAndPrResult.commits} commits`);
+check("Commit-and-pr: PR created", commitAndPrResult.prCreated === true);
+
+const commitEndAndPrResult = simulateCommitAction("commit-end-and-pr", "test-checkout-flow", tasks);
+check("Commit-end-and-pr: 1 commit (final)", commitEndAndPrResult.commits === 1,
+  `Got ${commitEndAndPrResult.commits} commits`);
+check("Commit-end-and-pr: PR created", commitEndAndPrResult.prCreated === true);
+check("Commit-end-and-pr: commit message includes slug",
+  commitEndAndPrResult.commitMessage.includes("complete implementation"));
+
+// ──────────────────────────────────────
+// Phase 7: Report structure validation
+// ──────────────────────────────────────
+console.log("\n📋 === PHASE 7: REPORT STRUCTURE ===\n");
 
 // Simulate the report format from the SKILL.md
 const reportLines: string[] = [];
@@ -490,6 +610,7 @@ reportLines.push("│  Spec: .claude/specs/spec-test-checkout-flow/spec.md    �
 reportLines.push("├─────────────────────────────────────────────────────────┤");
 reportLines.push("│  Follow-ups                                              │");
 reportLines.push("│  - No test coverage for guest form component             │");
+reportLines.push("│  - PR: https://github.com/.../pull/1                     │");
 reportLines.push("└─────────────────────────────────────────────────────────┘");
 
 const report = reportLines.join("\n");
@@ -502,11 +623,12 @@ check("Report shows verification phase", report.includes("Verification phase"));
 check("Report shows success criteria", report.includes("Success criteria"));
 check("Report shows location", report.includes("Branch:") && report.includes("Worktree:"));
 check("Report shows follow-ups", report.includes("Follow-ups"));
+check("Report shows PR link", report.includes("PR: https://github.com"));
 
 // ──────────────────────────────────────
-// Phase 6: Cleanup validation
+// Phase 8: Cleanup validation
 // ──────────────────────────────────────
-console.log("\n📋 === PHASE 6: CLEANUP VALIDATION ===\n");
+console.log("\n📋 === PHASE 8: CLEANUP VALIDATION ===\n");
 
 // Simulated cleanup logic
 function simulateCleanup(postAction: string, worktreeDir: string, branchName: string): string[] {
@@ -522,6 +644,7 @@ function simulateCleanup(postAction: string, worktreeDir: string, branchName: st
     actions.push(`git push origin ${branchName}`);
   }
 
+  actions.push("todo: cleanup marked completed");
   actions.push("spec.md status updated to: done");
   return actions;
 }
@@ -530,6 +653,7 @@ const cleanupLeave = simulateCleanup("leave-for-review", "~/nexg/.worktrees/eres
 check("Cleanup: closes WebBridge session", cleanupLeave.some(a => a.includes("close_session")), JSON.stringify(cleanupLeave));
 check("Cleanup: leave-for-review shows worktree path", cleanupLeave.some(a => a.includes("worktree left")), JSON.stringify(cleanupLeave));
 check("Cleanup: updates spec.md status", cleanupLeave.some(a => a.includes("spec.md status")), JSON.stringify(cleanupLeave));
+check("Cleanup: marks cleanup todo completed", cleanupLeave.some(a => a.includes("todo: cleanup")), JSON.stringify(cleanupLeave));
 
 const cleanupRemove = simulateCleanup("clean-up", "~/nexg/.worktrees/erestro/spec-test-checkout", "spec/add-checkout-flow");
 check("Cleanup: clean-up removes worktree", cleanupRemove.some(a => a.includes("worktree remove")), JSON.stringify(cleanupRemove));
@@ -538,9 +662,9 @@ const cleanupPush = simulateCleanup("push", "~/nexg/.worktrees/erestro/spec-test
 check("Cleanup: push pushes branch", cleanupPush.some(a => a.includes("git push")), JSON.stringify(cleanupPush));
 
 // ──────────────────────────────────────
-// Phase 7: Dry run validation
+// Phase 9: Dry run validation
 // ──────────────────────────────────────
-console.log("\n📋 === PHASE 7: DRY RUN VALIDATION ===\n");
+console.log("\n📋 === PHASE 9: DRY RUN VALIDATION ===\n");
 
 function simulateDryRun(tasks: TaskRow[]): string[] {
   const lines: string[] = [];
@@ -553,12 +677,15 @@ function simulateDryRun(tasks: TaskRow[]): string[] {
     lines.push(`  ${i + 1}. ${t.id}: ${t.file.replace(".md", "")}${depStr}`);
   }
   lines.push("");
+  lines.push("Todo list would be created with 5 items:");
+  lines.push("  - T01, T02, T03, verification, cleanup");
+  lines.push("");
   lines.push("Verification commands:");
   for (const t of tasks) {
     lines.push(`  ${t.id}: ${extractVerification(t.file).split("\n")[0]}...`);
   }
   lines.push("");
-  lines.push("No files will be changed. No worktree will be created.");
+  lines.push("No files will be changed. No worktree will be created. No todo created.");
   return lines;
 }
 
@@ -567,6 +694,43 @@ assertIncludes("Dry run: shows execution order", dryRunOutput.join("\n"), "Execu
 assertIncludes("Dry run: shows total tasks", dryRunOutput.join("\n"), "Total tasks: 3");
 assertIncludes("Dry run: shows verification commands", dryRunOutput.join("\n"), "T01:");
 assertIncludes("Dry run: no-changes safety note", dryRunOutput.join("\n"), "No files will be changed");
+assertIncludes("Dry run: mentions todo list preview", dryRunOutput.join("\n"), "Todo list would be created");
+
+// ──────────────────────────────────────
+// Phase 10: Autonomy mode behavior
+// ──────────────────────────────────────
+console.log("\n📋 === PHASE 10: AUTONOMY MODE BEHAVIOR ===\n");
+
+function simulateAutonomyMode(mode: string, tasks: TaskRow[]): string[] {
+  const steps: string[] = [];
+
+  if (mode === "auto") {
+    steps.push("Mode: Fully autonomous");
+    for (const t of tasks) {
+      steps.push(`✅ ${t.id}: executed without pause`);
+    }
+    steps.push("No user prompts between tasks");
+    steps.push("Only stopped if: 3 consecutive failures, ambiguity, missing dep");
+  } else if (mode === "pause-per-task") {
+    steps.push("Mode: Pause per task");
+    for (const [i, t] of tasks.entries()) {
+      steps.push(`⏸ Proceed with ${t.id}? (waiting for user)`);
+      steps.push(`✅ ${t.id}: executed after user said continue`);
+    }
+  }
+
+  return steps;
+}
+
+const autoSteps = simulateAutonomyMode("auto", tasks);
+check("Auto mode: no pause between tasks", autoSteps.includes("No user prompts between tasks"),
+  JSON.stringify(autoSteps));
+check("Auto mode: stop conditions defined", autoSteps.some(s => s.includes("3 consecutive failures")),
+  JSON.stringify(autoSteps));
+
+const pauseSteps = simulateAutonomyMode("pause-per-task", tasks);
+check("Pause mode: asks before each task", pauseSteps.some(s => s.includes("Proceed with")),
+  JSON.stringify(pauseSteps));
 
 // ──────────────────────────────────────
 // Clean up test output

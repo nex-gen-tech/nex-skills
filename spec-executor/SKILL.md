@@ -1,19 +1,20 @@
 ---
 name: spec-executor
-description: "Execute a spec by reading spec.md and tasks/ from .claude/specs/spec-<slug>/, setting up a clean worktree+branch, asking pre-flight clarifying questions, running each task in dependency order with verification (including Kimi WebBridge browser testing), and cleaning up. Use after a spec has been written and approved."
+description: "Execute a spec by reading spec.md and tasks/ from .claude/specs/spec-<slug>/, setting up a clean worktree+branch, asking ALL pre-flight clarifying questions in a single shot (including commit/PR and autonomy mode), creating a mandatory todo list, running each task in dependency order with verification (including Kimi WebBridge browser testing), and cleaning up. Use after a spec has been written and approved."
 ---
 
 # Spec Executor
 
 Execute a structured spec end-to-end. Given a path to `.claude/specs/spec-<slug>/`, this skill:
 
-1. **Asks pre-flight questions** — branch strategy, task scope, approval mode, post-exec action
-2. **Sets up a clean workspace** — git worktree + branch for isolation
-3. **Runs each task in dependency order** — implement, verify, commit
-4. **Tests via browser** — uses Kimi WebBridge for UI verification when applicable
-5. **Validates** — runs the spec's success criteria, full test suite, E2E checks
-6. **Cleans up** — closes browser sessions, removes worktree (or leaves for review)
-7. **Reports** — per-task summary with verification results
+1. **Asks ALL pre-flight questions in one shot** — branch strategy, task scope, commit/PR action, autonomy mode, post-exec action — batched into a single `ask_user_question` call
+2. **Creates a mandatory todo list** — uses the `todo` tool to track every task
+3. **Sets up a clean workspace** — git worktree + branch for isolation
+4. **Runs each task in dependency order** — implement, verify, commit (tracked via `todo` tool)
+5. **Tests via browser** — uses Kimi WebBridge for UI verification when applicable
+6. **Validates** — runs the spec's success criteria, full test suite, E2E checks
+7. **Cleans up** — closes browser sessions, removes worktree (or leaves for review)
+8. **Reports** — per-task summary with verification results
 
 ---
 
@@ -49,11 +50,13 @@ defined in the same skills library:
 
 ---
 
-## Pre-Flight Phase
+## Pre-Flight Phase — Single Shot
 
 Do not skip this phase. Before any file is changed or any command is run,
-ask the user these questions via `ask_user_question` (batch them into a
-single call — never ask in free-form text):
+ask the user ALL questions in a **single** `ask_user_question` call. Never
+ask in free-form text. Never ask questions one-by-one. One call, one batch.
+
+The questions below are the **5 mandatory decisions**. Present them together:
 
 ### Question 1: Branch strategy
 
@@ -75,18 +78,29 @@ Which tasks should be executed?
 | **From a specific task onward** | `from-task` | Start from a specific task (e.g., T03) and execute remaining tasks. Use when earlier tasks are already done. |
 | **Specific tasks only** | `specific-tasks` | Execute only the named tasks (e.g., T01, T03). Dependencies are still resolved — depended-on tasks run first if not already done. |
 
-### Question 3: Approval mode
+### Question 3: Auto-commit & Pull Request action
 
-How much autonomy during execution?
+What to do with changes after each task and after all tasks complete?
 
 | Option | Label | Description |
 |--------|-------|-------------|
-| **Fully autonomous** (Recommended) | `auto` | Execute all tasks without pausing. Only stop on failure (3 retries exhausted) or all tasks complete. Progress is reported as tasks complete. |
-| **Pause before each task** | `pause-per-task` | After each task completes (or fails), pause and show a summary. Wait for user to say "continue" before the next task. |
+| **Auto-commit per task, no PR** (Recommended) | `commit-no-pr` | Each task is committed to the branch automatically after verification passes. No pull request is created. Branch remains for manual review/merge. |
+| **Auto-commit per task + raise PR** | `commit-and-pr` | Each task is committed automatically. After all tasks complete, a PR is created on GitHub (via `gh pr create`) targeting the base branch. |
+| **No auto-commit, no PR** | `no-commit` | Changes are left unstaged/uncommitted. No PR. User handles commits manually. |
+| **Commit once at end + raise PR** | `commit-end-and-pr` | No per-task commits. All changes committed in one shot at the end, then a PR is created. |
 
-### Question 4: Post-execution action
+### Question 4: Autonomy mode
 
-What to do with the work after execution finishes?
+How much should the executor pause and ask vs. run autonomously?
+
+| Option | Label | Description |
+|--------|-------|-------------|
+| **Fully autonomous** (Recommended) | `auto` | Execute all tasks without pausing. Only stop on failure (3 retries exhausted) or all tasks complete. Do NOT ask for permission between tasks. Only ask if something unexpected blocks you (ambiguous spec, new info, external dependency). Progress is reported as tasks complete. |
+| **Pause before each task** | `pause-per-task` | After each task completes (or fails), pause and show a summary. Wait for user to say "continue" before the next task. Use when user wants tight oversight. |
+
+### Question 5: Post-execution action
+
+What to do with the workspace after execution finishes?
 
 | Option | Label | Description |
 |--------|-------|-------------|
@@ -96,16 +110,67 @@ What to do with the work after execution finishes?
 
 ### Decision record
 
-After the user answers, record the decisions:
+Right after the user answers the single batch, record the decisions:
 
 ```
 BRANCH_STRATEGY=<worktree-new-branch|new-branch-in-place|same-branch>
 TASK_SCOPE=<all|from-T03|T01,T03>
-APPROVAL_MODE=<auto|pause-per-task>
+COMMIT_ACTION=<commit-no-pr|commit-and-pr|no-commit|commit-end-and-pr>
+AUTONOMY_MODE=<auto|pause-per-task>
 POST_ACTION=<leave-for-review|clean-up|push>
 ```
 
-These decisions are locked for the entire execution. Do not re-ask mid-execution.
+These decisions are locked for the entire execution. Do not re-ask mid-execution
+unless the user explicitly changes their mind.
+
+---
+
+## Phase 1: Create Mandatory Todo List
+
+**This phase is mandatory. Never skip it.**
+
+After the pre-flight questions are answered, immediately create a todo list
+using the `todo` tool. One todo item per spec task, in execution order:
+
+```yaml
+# For each task T01, T02, ... in resolved execution order:
+todo(action="create", 
+     subject="T01: <task title from spec>", 
+     description="Refs: spec.md §3.1, Files: file1.ts, file2.ts",
+     owner="spec-executor",
+     activeForm="<present-continuous description>")
+```
+
+**Todo list structure:**
+
+| Task | Subject pattern | ActiveForm |
+|------|----------------|------------|
+| T01 | `T01: <title>` | e.g. `implementing guest route` |
+| T02 | `T02: <title>` | e.g. `building guest form` |
+| ... | ... | ... |
+
+**Verification & cleanup tasks** (add these as separate todo items):
+
+```yaml
+todo(action="create",
+     subject="Run full verification suite",
+     description="Success criteria + full test suite + E2E",
+     blockedBy=[T01.id, T02.id, ...])
+
+todo(action="create",
+     subject="Cleanup: worktree + close sessions",
+     description="Depends on all tasks and verification")
+```
+
+**Mark the first task `in_progress` immediately** after creating the list:
+
+```yaml
+todo(action="update", id=<T01.id>, status="in_progress")
+```
+
+The todo list is the **source of truth** for tracking progress. Update it
+after each task completes. The progress ledger in `progress.md` is the
+durable backup.
 
 ---
 
@@ -253,14 +318,81 @@ Based on the plan's task structure, choose the appropriate execution mode:
 | **Tightly coupled** (each task builds directly on the prior one's internals) | `inline-execution` (below) | No handoff overhead, shared context between tasks |
 | **Single task** (1-3 files) | `inline-execution` | Overhead of subagent dispatch not worth it |
 
+**If AUTONOMY_MODE = pause-per-task:**
+Before starting each task, show a brief summary of what's next and wait for
+user confirmation via `ask_user_question`:
+```
+Starting T02: <title>
+  Dependencies: T01 ✅ done
+  Effort: M
+  Files: src/file.ts, src/other.ts
+  Verification: curl http://...
+
+Proceed with T02?
+```
+
+**If AUTONOMY_MODE = auto:**
+Do NOT pause between tasks. Execute all tasks in order. Only stop on:
+- 3 consecutive verification failures on the same task
+- Task has unresolved ambiguity (spec doesn't specify something critical)
+- External dependency is missing or broken (no dev server, API key missing)
+- User interrupts you
+
 **If using subagent-driven-development:**
 1. Read the subagent-driven-development skill
 2. Follow its process: fresh subagent per task + task reviewer per task
-3. The executor (this session) handles coordination, ledger updates, and verification
+3. The executor (this session) handles coordination, todo list updates, ledger updates, and verification
 4. Return here for the Verification Phase after all tasks complete
 
 **If using inline-execution:**
 Follow the per-task workflow below. Each task runs in this session.
+
+### Per-task workflow (inline execution)
+
+For each task in topological order:
+
+```
+1. 🎯 Mark todo as in_progress
+   todo(action="update", id=<task-id>, status="in_progress", activeForm="implementing <title>")
+
+2. 📖 READ the task file from tasks/<task-file>
+   ctx_read <spec-dir>/tasks/<task-file>
+
+3. 🛠 IMPLEMENT the changes per the task's "How" section
+   Use edit/write/create as needed. Follow the spec's approach exactly.
+   If the spec leaves ambiguity, make a reasonable decision and note it.
+
+4. ✅ RUN the task's verification command
+   From the task's "## Verification" section. Run the exact command.
+   Expected: exit code 0.
+
+   If verification fails:
+     - Diagnose the failure (check stderr, logs)
+     - Fix the issue
+     - Re-run verification
+     - Max 3 attempts
+     - On 3rd failure: STOP, update todo to blocked, surface to user
+
+5. 💾 COMMIT (based on COMMIT_ACTION)
+   If COMMIT_ACTION = commit-no-pr or commit-and-pr:
+     git add -A
+     git commit -m "T<id>: <short title>
+
+     Task: <task-file>
+     Verification: <result>
+     Ref: <spec-slug>"
+
+   If COMMIT_ACTION = no-commit or commit-end-and-pr:
+     Leave changes uncommitted. Track them in the progress ledger.
+
+6. 📝 Update todo
+   todo(action="update", id=<task-id>, status="completed")
+   Also update progress.md ledger with commit SHAs
+
+7. 🔄 Update spec.md Status to record progress
+   If a task failed: spec.md stays at "active" (partial)
+   If task passed: increment completed counter
+```
 
 | Failure scenario | Action |
 |-----------------|--------|
@@ -301,6 +433,46 @@ appears" and it's a UI element, use Kimi WebBridge to check.
 ```
 
 Do NOT continue to the next task. STOP and surface to the user.
+
+---
+
+## Final Commit & PR Actions
+
+After ALL tasks complete, handle the COMMIT_ACTION and PR creation:
+
+### If COMMIT_ACTION = commit-end-and-pr
+```shell
+git add -A
+git commit -m "<slug>: complete implementation of all tasks"
+```
+
+### If COMMIT_ACTION = commit-and-pr or commit-end-and-pr
+```shell
+# Create PR via GitHub CLI
+gh pr create \
+  --title "<spec title>" \
+  --body "## Summary
+
+Implements spec: \`<slug>\`
+
+## Tasks
+
+- T01: ...
+- T02: ...
+
+## Verification
+
+- ✅ Success criteria: all passed
+- ✅ Test suite: all passing
+- ✅ UI E2E: verified
+
+Closes #<issue> (if applicable)" \
+  --base main \
+  --head <BRANCH_NAME>
+```
+
+If `gh` is not authenticated or the repo has no remote, skip PR creation and
+show the user the commands to create one manually.
 
 ---
 
@@ -412,7 +584,13 @@ echo "Branch pushed: <BRANCH_NAME>"
 echo "Create PR: <remote-url>/pull/new/<BRANCH_NAME>"
 ```
 
-### 3. Update spec.md status
+### 3. Mark cleanup todo as completed
+
+```yaml
+todo(action="update", id=<cleanup-todo-id>, status="completed")
+```
+
+### 4. Update spec.md status
 
 ```shell
 # In the spec file (original, not worktree copy), update Status:
@@ -461,6 +639,7 @@ structured report:
 │  - T03 needs manual investigation                        │
 │  - No test coverage for the new timeout component         │
 │  - Kimi WebBridge was unavailable during verification     │
+│  - PR: https://github.com/.../pull/<num> (if created)    │
 └─────────────────────────────────────────────────────────┘
 ```
 
@@ -483,8 +662,9 @@ If the user asks for a "dry run" or "preview" before execution:
 1. Parse the spec and show the execution plan (task order, dependency graph)
 2. Show what worktree/branch would be created
 3. List each task's verification command
-4. Do NOT create worktree, do NOT change any files
-5. Ask: "This is what will happen — proceed?"
+4. Show what the todo list would look like
+5. Do NOT create worktree, do NOT change any files, do NOT create todo
+6. Ask: "This is what will happen — proceed?"
 
 ---
 
@@ -494,7 +674,8 @@ These rules are not optional:
 
 | Rule | Why |
 |------|-----|
-| **Never skip the pre-flight questions** | User must decide branch strategy, scope, and approval mode upfront |
+| **Never skip the pre-flight questions** | User must decide branch strategy, scope, commit/PR action, autonomy mode, and post-exec action upfront. Batch them in ONE call. |
+| **Never skip the todo list creation** | The todo list is the mandatory progress tracker. Without it, progress can't be resumed after compaction. |
 | **Never commit on main/master branch** | Always use a feature branch (`spec/<slug>`) |
 | **Never force-push** | `git push --force` is forbidden unless explicitly approved |
 | **Never run destructive git commands** | No `git reset --hard`, `git clean -fd`, `git branch -D` without explicit approval |
@@ -509,7 +690,8 @@ These rules are not optional:
 ## Progress Ledger (Durable State)
 
 The executor's in-memory state is lost on context compaction or `/clear`.
-The progress ledger provides a durable record that survives both.
+The progress ledger provides a durable record that survives both. The todo
+list (created in Phase 1) is the primary tracker; this ledger is the backup.
 
 **Format (append-only, stored alongside the spec):**
 
@@ -546,7 +728,7 @@ The progress ledger provides a durable record that survives both.
 
 1. **Write after each task completes** — before starting the next task, append to `progress.md`
 2. **Record commit SHAs** — use `git rev-parse HEAD` to capture the tip commit after each task
-3. **Read on resume** — if this session is resuming after compaction, read `progress.md` and the task table from `spec.md` to determine which tasks still need execution
+3. **Read on resume** — if this session is resuming after compaction, read `progress.md` and the todo list to determine which tasks still need execution
 4. **Don't re-execute completed tasks** — a task is complete if its ledger entry shows ✅ done
 5. **Don't trust memory over the ledger** — if your context says "T01 is done" but the ledger says otherwise, trust the ledger
 
@@ -622,9 +804,10 @@ For repos NOT under ~/nexg/:
 | Shell commands | `shell` | Persistent sessions, compressed output, background mode |
 | Git operations | `shell` with named session | Persistent directory state |
 | Kimi WebBridge | `shell` HTTP requests | Direct curl calls to daemon |
-| User questions | `ask_user_question` | NEVER use free-form text for questions |
+| User questions | `ask_user_question` | NEVER use free-form text for questions. Batch into single call. |
 | Sub-agent tasks | `orchestrator` | Delegate large exploration to sub-agents |
 | Spec file reading | `ctx_read` | Auto-selects mode |
+| **Todo tracking** | **`todo` tool** | **Mandatory for every task. Always create the list before execution. Never use `todo` if you don't have access to it — use the progress ledger as fallback.** |
 
 ---
 
@@ -632,16 +815,20 @@ For repos NOT under ~/nexg/:
 
 Before reporting the execution as complete, verify:
 
-- [ ] Pre-flight questions were asked and recorded
+- [ ] Pre-flight questions were asked in ONE batch and recorded
+- [ ] Todo list was created (mandatory) — one item per task + verification + cleanup
 - [ ] Worktree/branch was set up correctly
 - [ ] Each task was implemented per its "How" section
 - [ ] Each task's verification command was run and passed
+- [ ] Todo list was updated after each task (status + activeForm)
 - [ ] Progress ledger was updated after each task (commit SHAs recorded)
 - [ ] Kimi WebBridge sessions were used for UI testing (if applicable)
 - [ ] Full test suite was run (no regressions)
 - [ ] All browser sessions are closed
 - [ ] Worktree is either cleaned up or instructions provided
+- [ ] PR was created (if COMMIT_ACTION includes PR)
 - [ ] Spec.md Status is updated
+- [ ] All todo items are marked completed (or blocked for failures)
 - [ ] Progress ledger reflects final state
 - [ ] Report was delivered to the user
 - [ ] If all tasks done: consider running `spec-finish` for merge/PR/cleanup options
