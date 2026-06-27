@@ -8,7 +8,7 @@ set -euo pipefail
 # correct locations for each selected agent.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/ramanandakairi/nex-skills/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/nex-gen-tech/nex-skills/main/install.sh | bash
 #   # or
 #   ./install.sh
 # ──────────────────────────────────────────────────────────
@@ -41,16 +41,27 @@ fi
 # ──────────────────────────────────────────────────────────
 # Agent definitions
 # ──────────────────────────────────────────────────────────
-# Format: "name|binary_check|install_dir|description"
+# Format: "name|binary_check|install_dir|description|detection_notes"
+# Ordered by category: standalone CLIs → VS-Code-derived editors → extension agents
 AGENTS=(
-  "Claude Code|claude|$HOME/.claude/skills|Anthropic's Claude Code CLI"
-  "pi agent|pi|$HOME/.pi/agent/skills|The pi coding agent harness"
-  "Cursor|cursor|$HOME/.cursor/skills|Cursor editor AI"
-  "Codex CLI|codex|$HOME/.codex/skills|OpenAI Codex CLI"
-  "Gemini CLI|gemini|$HOME/.gemini/skills|Google Gemini CLI"
-  "Windsurf|windsurf|$HOME/.windsurf/skills|Windsurf editor AI"
-  "Continue|continue|$HOME/.continue/skills|Continue.dev AI assistant"
-  "OpenCode|opencode|$HOME/.opencode/skills|OpenCode AI CLI"
+  # Standalone AI coding CLIs with dedicated skill directories
+  "Claude Code|claude|$HOME/.claude/skills|Anthropic's Claude Code CLI|"
+  "pi agent|pi|$HOME/.pi/agent/skills|The pi coding agent harness|"
+  "Codex CLI|codex|$HOME/.codex/skills|OpenAI Codex CLI|"
+  "Gemini CLI|gemini|$HOME/.gemini/skills|Google Gemini CLI|"
+  "Aider|aider|$HOME/.aider|AI pair programming in terminal|Creates ~/.aider/ on first run"
+  "GitHub Copilot CLI|github-copilot-cli|$HOME/.config/github-copilot|GitHub Copilot on the command line|npm i -g @githubnext/github-copilot-cli or gh extension"
+  "CodeGPT|codegpt|$HOME/.codegpt|CodeGPT CLI agent|npm i -g codegpt"
+  "Amazon Q Developer|q|$HOME/.aws/q|AWS AI coding agent|npm i -g @aws/q or via AWS CLI"
+
+  # AI code editors (VS Code forks with native AI)
+  "Cursor|cursor|$HOME/.cursor/skills|Cursor editor AI|"
+  "Windsurf|windsurf|$HOME/.windsurf/skills|Windsurf editor AI|"
+  "PearAI|pearai|$HOME/.pearai/skills|Open-source AI code editor|VS Code fork"
+
+  # Extension-based AI coding agents
+  "Continue|continue|$HOME/.continue/skills|Continue.dev AI assistant|"
+  "OpenCode|opencode|$HOME/.opencode/skills|OpenCode AI CLI|"
 )
 
 # Skills to install (directory names in the repo)
@@ -76,7 +87,7 @@ declare -a FOUND_NAMES=()
 declare -a FOUND_DIRS=()
 
 for i in "${!AGENTS[@]}"; do
-  IFS='|' read -r name binary install_dir description <<< "${AGENTS[$i]}"
+  IFS='|' read -r name binary install_dir description notes <<< "${AGENTS[$i]}"
   if command -v "$binary" &>/dev/null; then
     # Also verify the install directory is accessible
     mkdir -p "$install_dir" 2>/dev/null
@@ -89,7 +100,11 @@ for i in "${!AGENTS[@]}"; do
       warn "$name binary found but can't create $install_dir (permissions?)"
     fi
   else
-    warn "$name not found (install $binary to enable)"
+    if [ -n "$notes" ]; then
+      warn "$name not found ($notes)"
+    else
+      warn "$name not found (install $binary to enable)"
+    fi
   fi
 done
 
@@ -167,7 +182,7 @@ if [ "$MISSING" -gt 0 ] && [ "$MISSING" -eq "${#SKILLS[@]}" ]; then
   fail "No skills found. Are you running from the nex-skills directory?"
   echo ""
   echo "Clone the repo first:"
-  echo "  git clone https://github.com/ramanandakairi/nex-skills.git"
+  echo "  git clone https://github.com/nex-gen-tech/nex-skills.git"
   echo "  cd nex-skills"
   echo "  ./install.sh"
   exit 1
@@ -254,11 +269,18 @@ echo -e "${BOLD}Usage:${NC}"
 echo "  Skills are now available to your AI agent."
 echo "  Each agent loads skills differently:"
 echo ""
-echo "  Claude Code: skills are loaded automatically from ~/.claude/skills/"
-echo "  pi agent:    skills are loaded automatically from ~/.pi/agent/skills/"
-echo "  Cursor:      skills are referenced in .cursorrules or loaded on demand"
-echo "  Codex CLI:   skills are loaded from ~/.codex/skills/"
-echo "  Gemini CLI:  skills are loaded from ~/.gemini/skills/"
+echo "  Claude Code:  skills loaded automatically from ~/.claude/skills/"
+echo "  pi agent:     skills loaded automatically from ~/.pi/agent/skills/"
+echo "  Cursor:       skills loaded from ~/.cursor/skills/"
+echo "  Codex CLI:    skills loaded from ~/.codex/skills/"
+echo "  Gemini CLI:   skills loaded from ~/.gemini/skills/"
+echo "  Aider:        convention files from ~/.aider/ (referenced in .aider.conf.yml)"
+echo "  Copilot CLI:  no standard skill dir — install manually"
+echo "  Cursor:       skills loaded from ~/.cursor/skills/"
+echo "  Windsurf:     skills loaded from ~/.windsurf/skills/"
+echo "  PearAI:       skills loaded from ~/.pearai/skills/"
+echo "  Continue:     skills loaded from ~/.continue/skills/"
+echo "  OpenCode:     skills loaded from ~/.opencode/skills/"
 echo ""
 echo -e "  ${BOLD}Next:${NC} Try asking your agent to use 'spec-creator' for complex tasks."
 echo ""
