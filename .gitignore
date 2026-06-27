@@ -1,0 +1,15 @@
+# Ignore the reference collection of famous skills
+# (this is a 282MB download used only for research/comparison)
+famous-skills/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor artifacts
+*.swp
+*.swo
+*~
+
+# Test outputs
+.test-*/
