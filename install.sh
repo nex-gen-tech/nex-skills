@@ -174,7 +174,51 @@ header "Select agents to install skills for"
 SELECTED_NAMES=()
 SELECTED_DIRS=()
 
-# TUI path 1: gum (charmbracelet/gum) — checkbox-style multi-select
+# ──────────────────────────────────────────
+# Fix: detect pipe mode (curl | bash)
+# When piped, stdin is the script content, not the user's terminal.
+# read -p would read lines of the script as user input, causing an
+# infinite validation loop. We auto-select all agents in this case.
+# For custom selection, users can run ./install.sh from a local clone.
+# ──────────────────────────────────────────
+if [ ! -t 0 ]; then
+  warn "Non-interactive mode detected (piped via curl|bash)"
+  echo -e "  Auto-selecting all ${#FOUND_NAMES[@]} agents."
+  echo -e "  ${CYAN}Tip: for custom selection, clone the repo and run ./install.sh interactively${NC}"
+  SELECTED_NAMES=("${FOUND_NAMES[@]}")
+  SELECTED_DIRS=("${FOUND_DIRS[@]}")
+fi
+
+# ──────────────────────────────────────────
+# Handle command-line flags (--yes, --all, -y)
+# ──────────────────────────────────────────
+for arg in "$@"; do
+  case "$arg" in
+    -y|--yes|--all|--auto)
+      if [ ${#SELECTED_NAMES[@]} -eq 0 ]; then
+        SELECTED_NAMES=("${FOUND_NAMES[@]}")
+        SELECTED_DIRS=("${FOUND_DIRS[@]}")
+      fi
+      ;;
+    -h|--help)
+      echo "Usage: $0 [-y|--yes|--all|--auto] [-h|--help]"
+      echo ""
+      echo "  -y, --yes, --all, --auto  Auto-select all agents (non-interactive)"
+      echo "  -h, --help                Show this help"
+      echo ""
+      echo "Run without arguments for interactive selection."
+      exit 0
+      ;;
+  esac
+  break
+done
+
+# If already selected (pipe mode or flag), skip interactive prompt
+if [ ${#SELECTED_NAMES[@]} -gt 0 ]; then
+  echo ""
+  for name in "${SELECTED_NAMES[@]}"; do echo "    • $name"; done
+else
+  # TUI path 1: gum (charmbracelet/gum) — checkbox-style multi-select
 if command -v gum &>/dev/null; then
   echo -e "  ${CYAN}(Space: toggle · Tab: move · Enter: confirm)${NC}"
   GUM_SELECTED="$(gum choose "${FOUND_NAMES[@]}" --no-limit 2>/dev/null || true)"
@@ -240,6 +284,7 @@ else
         ;;
     esac
   done
+fi
 fi
 
 # Show what was selected
