@@ -131,6 +131,7 @@ SKILLS=(
   "spec-creator" "spec-executor" "spec-finish"
   "subagent-driven-development" "quick-execute" "fix-bug"
   "explore" "intake" "refactor"
+  "marketing-video"
 )
 
 # ──────────────────────────────────────────────────────────

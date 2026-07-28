@@ -17,6 +17,7 @@ Gemini CLI, Aider, Windsurf, GitHub Copilot CLI, and more.
 | **explore** | Codebase reconnaissance for unfamiliar code. Read-only. |
 | **intake** | Route Linear/GitHub/Slack tickets: classify → estimate → route to correct pipeline stage |
 | **refactor** | Behavior-preserving code restructuring. Never combine with feature work. |
+| **marketing-video** | Promo/launch/explainer videos as code. Agrees voice-vs-music and OSS-vs-paid up front; OSS audio by default |
 
 ## Quick Install
 
@@ -27,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/nex-gen-tech/nex-skills/main/instal
 This will:
 1. Auto-detect which AI coding agents you have installed (13+ supported)
 2. Ask which agents to install the skills for (select "all" or pick individual ones)
-3. Install all 9 skills to the correct locations for each selected agent
+3. Install all 10 skills to the correct locations for each selected agent
 
 Or install manually by cloning the repo and running:
 
@@ -129,6 +130,7 @@ nex-skills/
 ├── explore/                     # Codebase reconnaissance
 ├── intake/                      # Classify and route tickets
 ├── refactor/                    # Behavior-preserving restructuring
+├── marketing-video/             # Promo/launch videos as code (HyperFrames)
 ├── famous-skills/               # Reference: famous skill collections (gitignored)
 ├── install.sh                   # Multi-agent installer
 ├── INDEX.md                     # Full pipeline reference

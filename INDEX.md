@@ -1,6 +1,6 @@
 # Nex Skills Index
 
-## 9 Skills — Full Development Pipeline
+## 10 Skills — Full Development Pipeline
 
 ```
                          ┌─────────────┐
@@ -70,6 +70,7 @@
 | Merge/PR/clean up after implementation | `spec-finish` |
 | Make a small clear change quickly (no ceremony) | `quick-execute` |
 | Restructure existing code without changing behavior | `refactor` |
+| Build a promo / launch / explainer video as code | `marketing-video` |
 
 ## File Structure
 
@@ -86,6 +87,7 @@ Each skill is a directory with a `SKILL.md`:
 ├── explore/             → codebase reconnaissance (read-only)
 ├── fix-bug/             → systematic bug fixing workflow
 ├── refactor/            → behavior-preserving code restructuring
+├── marketing-video/     → promo & launch videos as code (HyperFrames)
 ├── code-reviewer/       → code review (pre-existing)
 ├── security-reviewer/   → security review (pre-existing)
 ├── ...                  → other pre-existing skills
